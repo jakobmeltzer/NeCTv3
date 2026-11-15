@@ -1,7 +1,7 @@
 import numpy as np
 
 from experiments.attenuation_validation.dynamic_config import dynamic_experiment_config
-from experiments.attenuation_validation.dynamic_phantom import state_index_for_time
+from experiments.attenuation_validation.dynamic_phantom import _run_ibip, state_index_for_time
 from experiments.attenuation_validation.dynamic_projections import acquisition_arrays
 
 
@@ -19,3 +19,24 @@ def test_discrete_state_lookup_is_right_continuous():
     assert state_index_for_time(states, 0.49) == 1
     assert state_index_for_time(states, 0.5) == 2
     assert state_index_for_time(states, 1.0) == 4
+
+
+def test_ibip_current_api_and_result_field_are_supported():
+    class Result:
+        im_seq = np.array([[0, 1], [-1, 2]])
+
+    class Simulations:
+        @staticmethod
+        def ibip(**kwargs):
+            return Result()
+
+    class PS:
+        simulations = Simulations()
+        filters = object()
+
+    sequence, implementation, field = _run_ibip(
+        PS(), np.ones((2, 2), dtype=bool), np.ones((2, 2), dtype=bool), 10
+    )
+    assert np.array_equal(sequence, Result.im_seq)
+    assert implementation == "porespy.simulations.ibip"
+    assert field == "im_seq"

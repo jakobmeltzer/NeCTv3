@@ -9,6 +9,43 @@ from .common import read_json, write_json
 from .porous_phantom import generate_porous_phantom
 
 
+def _run_ibip(ps, pore: np.ndarray, inlet: np.ndarray, maxiter: int) -> tuple[np.ndarray, str, str]:
+    """Run IBIP across the PoreSpy 2.x/3.x API boundary.
+
+    PoreSpy 3 moved ``ibip`` from ``filters`` to ``simulations`` and renamed
+    the returned invasion-sequence field from ``inv_sequence`` to ``im_seq``.
+    Prefer the current API while retaining compatibility with the IDUN
+    environment if it is on an older release.
+    """
+    simulations = getattr(ps, "simulations", None)
+    filters = getattr(ps, "filters", None)
+    if simulations is not None and hasattr(simulations, "ibip"):
+        result = simulations.ibip(im=pore, inlets=inlet, maxiter=maxiter)
+        implementation = "porespy.simulations.ibip"
+    elif filters is not None and hasattr(filters, "ibip"):
+        result = filters.ibip(im=pore, inlets=inlet, maxiter=maxiter)
+        implementation = "porespy.filters.ibip"
+    else:
+        raise RuntimeError(
+            "This PoreSpy installation exposes neither simulations.ibip nor "
+            "the legacy filters.ibip API"
+        )
+
+    if hasattr(result, "im_seq"):
+        sequence = result.im_seq
+        sequence_field = "im_seq"
+    elif hasattr(result, "inv_sequence"):
+        sequence = result.inv_sequence
+        sequence_field = "inv_sequence"
+    else:
+        available = sorted(name for name in dir(result) if not name.startswith("_"))
+        raise RuntimeError(
+            "PoreSpy IBIP returned no recognized invasion-sequence field "
+            f"(expected im_seq or inv_sequence; available={available})"
+        )
+    return np.asarray(sequence, dtype=np.int32), implementation, sequence_field
+
+
 def _obtain_stage2_geometry(config: dict, output_dir: Path, stage2_dir: Path) -> tuple[np.ndarray, np.ndarray, str]:
     source_pore = stage2_dir / "ground_truth" / "pore_mask.npy"
     source_rock = stage2_dir / "ground_truth" / "rock_mask.npy"
@@ -49,8 +86,9 @@ def generate_dynamic_phantom(config: dict, output_dir: Path, stage2_dir: Path) -
     inlet[0] = pore[0]
     if not inlet.any():
         raise ValueError("The selected z-min inlet contains no pore voxels")
-    result = ps.filters.ibip(im=pore, inlets=inlet, maxiter=int(config["invasion"]["maxiter"]))
-    sequence = np.asarray(result.inv_sequence, dtype=np.int32)
+    sequence, ibip_implementation, sequence_field = _run_ibip(
+        ps, pore, inlet, int(config["invasion"]["maxiter"])
+    )
     reachable = pore & (sequence > 0)
     ranks = np.zeros_like(sequence, dtype=np.float32)
     unique_steps = np.unique(sequence[reachable])
@@ -95,6 +133,8 @@ def generate_dynamic_phantom(config: dict, output_dir: Path, stage2_dir: Path) -
         "geometry_source": geometry_source,
         "seed": int(config["seed"]),
         "algorithm": config["invasion"]["algorithm"],
+        "resolved_ibip_implementation": ibip_implementation,
+        "ibip_sequence_field": sequence_field,
         "inlet": config["invasion"]["inlet"],
         "pore_voxels": int(pore.sum()),
         "rock_voxels": int(rock.sum()),
