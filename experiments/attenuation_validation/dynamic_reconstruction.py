@@ -41,6 +41,7 @@ def write_dynamic_completion(config: dict, output_dir: Path, run_dir: Path) -> P
 
 def run_dynamic_reconstruction(config: dict, output_dir: Path) -> Path:
     import nect
+    from nect.config import get_dynamic_cfg
 
     geom = config["geometry"]
     vol = config["volume"]
@@ -55,6 +56,40 @@ def run_dynamic_reconstruction(config: dict, output_dir: Path) -> Path:
         COR=geom["COR_mm"], angles=angles, timesteps=times, radians=True,
     )
     rcfg = config["dynamic_reconstruction"]
+    # reconstruct(..., quality="high") starts from the MixedCubes defaults,
+    # halves base_lr, uses a 500-step warmup, then constructs the cosine
+    # scheduler over every requested epoch/projection update.
+    mixed_defaults = get_dynamic_cfg(name="mixedcubes")
+    base_lr = float(mixed_defaults["base_lr"]) / 2.0
+    epochs = int(rcfg["epochs"])
+    projection_count = int(len(angles))
+    configured_lrf = mixed_defaults["lr_scheduler"]["lrf"]
+    lrf = max(1e-2, min(0.5, 1.0 / (epochs * 0.1))) if configured_lrf == "auto" else float(configured_lrf)
+    write_json(output_dir / "reconstruction" / "scheduler_plan.json", {
+        "scheduler": "CosineAnnealingLR",
+        "fresh_training_run": True,
+        "resume_from_prior_epoch_budget": False,
+        "requested_epochs": epochs,
+        "projections_per_epoch": projection_count,
+        "gpu_count_assumed_by_slurm": 1,
+        "t_max_optimizer_steps": epochs * projection_count,
+        "base_lr_after_quality_high_adjustment": base_lr,
+        "lrf_source": configured_lrf,
+        "resolved_lrf": lrf,
+        "eta_min": base_lr * lrf,
+        "warmup_steps": 500,
+        "checkpoint_interval_seconds": float(rcfg["checkpoint_interval_seconds"]),
+        "rolling_checkpoints_retained": 2,
+        "checkpoint_epoch_setting": 5,
+        "checkpoint_epoch_setting_effect": "diagnostic image generation; checkpoint persistence is time-based",
+        "note": "NeCT divides T_max by torch.cuda.device_count(); this job requests exactly one A100.",
+        "comparison_to_original_30_epoch_run": {
+            "t_max_optimizer_steps": 30 * projection_count,
+            "resolved_lrf": max(1e-2, min(0.5, 1.0 / (30 * 0.1))),
+            "eta_min": base_lr * max(1e-2, min(0.5, 1.0 / (30 * 0.1))),
+            "conclusion": "resuming the 30-epoch scheduler is not equivalent to a fresh requested-epoch schedule",
+        },
+    })
     override = {
         "epochs": int(rcfg["epochs"]), "loss": rcfg["loss"],
         "batch_per_proj": rcfg["batch_per_proj"], "points_per_batch": rcfg["points_per_batch"],

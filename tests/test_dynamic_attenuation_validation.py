@@ -1,8 +1,10 @@
 import numpy as np
+from pathlib import Path
 
 from experiments.attenuation_validation.dynamic_config import dynamic_experiment_config
 from experiments.attenuation_validation.dynamic_phantom import _run_ibip, state_index_for_time
 from experiments.attenuation_validation.dynamic_projections import acquisition_arrays
+from experiments.attenuation_validation.dynamic_timing import audit_state_projection_timing
 
 
 def test_acquisition_alignment_and_angle_mapping():
@@ -40,3 +42,19 @@ def test_ibip_current_api_and_result_field_are_supported():
     assert np.array_equal(sequence, Result.im_seq)
     assert implementation == "porespy.simulations.ibip"
     assert field == "im_seq"
+
+
+def test_original_timing_gives_only_one_projection_to_final_state(tmp_path: Path):
+    gt = tmp_path / "ground_truth"; proj = tmp_path / "projections"
+    gt.mkdir(); proj.mkdir()
+    state_times = np.linspace(0, 1, 41, dtype=np.float32)
+    timestamps = np.linspace(0, 1, 720, dtype=np.float32)
+    indices = np.clip(np.searchsorted(state_times, timestamps, side="right") - 1, 0, 40)
+    np.save(gt / "state_times_normalized.npy", state_times)
+    np.save(gt / "saturation.npy", np.linspace(0, 0.9, 41, dtype=np.float32))
+    np.save(proj / "timestamps_normalized.npy", timestamps)
+    np.save(proj / "angles_tigre_rad.npy", np.mod(np.linspace(0, 8*np.pi, 720, endpoint=False), 2*np.pi))
+    np.save(proj / "ground_truth_state_indices.npy", indices)
+    report = audit_state_projection_timing(tmp_path)
+    assert report["projection_counts_per_state"] == [18] * 39 + [17, 1]
+    assert report["final_state_only_at_last_event"] is True

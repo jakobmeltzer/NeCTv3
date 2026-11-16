@@ -52,3 +52,17 @@ The runner validates explicit completion markers. An interrupted checkpoint is r
 - `evaluation/visualizations/`: ground-truth and reconstructed fluid surface point clouds at every evaluation time.
 
 Known limitations include discrete state timing, ideal projections, only six quantitative evaluation times, threshold-based fluid segmentation, possible unreachable pores, and no physical capillary time model. The known-pore segmentation is an evaluation diagnostic only; the reconstruction never receives the pore mask.
+
+## Fresh 90-epoch convergence comparison
+
+The 90-epoch comparison deliberately starts a new MixedCubes model and copies the completed 30-epoch ground truth and projection artifacts byte-for-byte into a separate output directory. SHA-256 hashes are recorded in `reused_data_manifest.json`; the original output remains untouched.
+
+```bash
+sbatch experiments/attenuation_validation/run_dynamic_90epoch_idun.slurm
+```
+
+Results are written to `outputs/stage3_dynamic_90epochs/`. NeCT's cosine scheduler uses `T_max = epochs × projections / GPU count`; on one A100 this is 21,600 updates for 30 epochs and 64,800 for 90. Its automatic final-LR factor also changes from `1/3` to `1/9`, so resuming the 30-epoch scheduler is not equivalent. The resolved fresh-run schedule is saved in `reconstruction/scheduler_plan.json`.
+
+The job keeps the established 24-hour limit. NeCT writes rolling full checkpoints every 30 minutes and retains the newest two (including optimizer and scheduler state); its `checkpoint_epoch=5` setting generates diagnostic images rather than checkpoint files. If the job reaches the time limit, submit the same script again; it resumes only the new 90-epoch run and retains the scheduler state created for the 90-epoch budget.
+
+The unchanged state-to-projection audit is saved in `timing_diagnostic/state_projection_timing.json`. With the original 720 timestamps and 41 right-continuous stored states, states 0–38 have 18 projections, state 39 has 17, and state 40 (the exact final state) has only the last projection. This is a plausible acquisition-coverage contribution to final saturation underestimation and is intentionally not corrected in the epoch-only comparison.
