@@ -3,8 +3,9 @@ from pathlib import Path
 
 from experiments.attenuation_validation.dynamic_config import dynamic_experiment_config
 from experiments.attenuation_validation.dynamic_phantom import _run_ibip, state_index_for_time
-from experiments.attenuation_validation.dynamic_projections import acquisition_arrays
+from experiments.attenuation_validation.dynamic_projections import acquisition_arrays, acquisition_trajectory
 from experiments.attenuation_validation.dynamic_timing import audit_state_projection_timing
+from experiments.attenuation_validation.improved_acquisition import detector_coverage, improved_acquisition_config
 
 
 def test_acquisition_alignment_and_angle_mapping():
@@ -58,3 +59,30 @@ def test_original_timing_gives_only_one_projection_to_final_state(tmp_path: Path
     report = audit_state_projection_timing(tmp_path)
     assert report["projection_counts_per_state"] == [18] * 39 + [17, 1]
     assert report["final_state_only_at_last_event"] is True
+
+
+def test_improved_acquisition_uses_verified_hybrid_golden_trajectory():
+    cfg = improved_acquisition_config()
+    times, wrapped, nect, unwrapped = acquisition_trajectory(cfg)
+    matrix = wrapped.astype(np.float64).reshape(24, 30)
+    delta = 2 * np.pi / 30
+    phi = (1 + np.sqrt(5)) / 2
+    assert len(times) == len(wrapped) == len(nect) == len(unwrapped) == 720
+    assert np.array_equal(times, np.linspace(0, 1, 720, dtype=np.float32))
+    assert np.all(np.diff(unwrapped) > 0)
+    assert len(np.unique(np.round(wrapped, 10))) == 720
+    assert np.max(np.abs(np.angle(np.exp(1j * (np.diff(matrix, axis=1) - delta))))) < 2e-6
+    assert np.max(np.abs(np.angle(np.exp(1j * (matrix[:, 0] - np.mod(np.arange(24) * delta / phi, delta)))))) < 2e-6
+    assert np.max(np.abs(np.angle(np.exp(1j * (nect - wrapped - np.pi))))) < 2e-6
+
+
+def test_larger_detector_covers_full_physical_volume():
+    cfg = improved_acquisition_config()
+    _, angles, _, _ = acquisition_trajectory(cfg)
+    improved = detector_coverage(cfg, angles)
+    old = dict(cfg)
+    old["geometry"] = dict(cfg["geometry"], nDetector_hw=[65, 65])
+    original = detector_coverage(old, angles)
+    assert improved["all_corners_covered_at_all_angles"] is True
+    assert improved["minimum_detector_margin_mm"] > 25
+    assert original["all_corners_covered_at_all_angles"] is False

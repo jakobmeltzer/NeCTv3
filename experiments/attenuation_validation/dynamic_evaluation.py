@@ -111,6 +111,7 @@ def evaluate_dynamic(output_dir: Path, model_dir: Path, config: dict) -> dict:
         metrics = {
             "time_normalized": float(time_value), "ground_truth_state_index": state_index,
             "whole_volume": _error_metrics(rec, gt, np.ones(gt.shape, dtype=bool)),
+            "spatial_pearson_correlation": float(np.corrcoef(rec.astype(np.float64).ravel(), gt.astype(np.float64).ravel())[0, 1]),
             "rock": _error_metrics(rec, gt, rock), "air": _error_metrics(rec, gt, air),
             "fluid": _error_metrics(rec, gt, fluid),
             "true_fluid_saturation": true_sat, "estimated_fluid_saturation_known_pore": est_sat,

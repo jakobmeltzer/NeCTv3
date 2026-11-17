@@ -10,24 +10,39 @@ from .dynamic_phantom import state_index_for_time
 from .projections import project_with_tigre
 
 
-def acquisition_arrays(config: dict) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+def acquisition_trajectory(config: dict) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     acq = config["acquisition"]
     count = int(acq["num_projections"])
     timestamps = np.linspace(0.0, 1.0, count, dtype=np.float32)
-    unwrapped = np.linspace(
-        0.0,
-        float(acq["num_revolutions"]) * 2.0 * np.pi,
-        count,
-        endpoint=False,
-        dtype=np.float64,
-    )
+    sampling = acq.get("sampling", "uniform")
+    if sampling == "uniform":
+        unwrapped = np.linspace(0.0, float(acq["num_revolutions"]) * 2.0 * np.pi, count, endpoint=False, dtype=np.float64)
+    elif sampling == "modified_golden_angle":
+        revolutions = int(acq["num_revolutions"])
+        per_revolution = int(acq["projections_per_revolution"])
+        if revolutions * per_revolution != count:
+            raise ValueError("Modified golden-angle count must equal revolutions * projections_per_revolution")
+        # Algebraically identical to nect.src.sampling.methods.hybrid_golden_angle:
+        # each revolution is uniform and its start is advanced by delta/phi.
+        delta = 2.0 * np.pi / per_revolution
+        phi = (1.0 + np.sqrt(5.0)) / 2.0
+        offsets = np.mod(np.arange(revolutions, dtype=np.float64) * delta / phi, delta)
+        within = np.arange(per_revolution, dtype=np.float64) * delta
+        unwrapped = (np.arange(revolutions, dtype=np.float64)[:, None] * 2.0 * np.pi + offsets[:, None] + within[None, :]).ravel()
+    else:
+        raise ValueError(f"Unknown acquisition sampling: {sampling}")
     tigre_angles = np.mod(unwrapped, 2.0 * np.pi).astype(np.float32)
     nect_angles = nect_angles_for_tigre_world(tigre_angles).astype(np.float32)
+    return timestamps, tigre_angles, nect_angles, unwrapped
+
+
+def acquisition_arrays(config: dict) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    timestamps, tigre_angles, nect_angles, _ = acquisition_trajectory(config)
     return timestamps, tigre_angles, nect_angles
 
 
 def generate_dynamic_projections(config: dict, output_dir: Path) -> dict:
-    timestamps, tigre_angles, nect_angles = acquisition_arrays(config)
+    timestamps, tigre_angles, nect_angles, unwrapped_angles = acquisition_trajectory(config)
     gt_root = output_dir / "ground_truth"
     state_times = np.load(gt_root / "state_times_normalized.npy")
     fluid_states = np.load(gt_root / "fluid_masks.npy", mmap_mode="r")
@@ -78,6 +93,7 @@ def generate_dynamic_projections(config: dict, output_dir: Path) -> dict:
     np.save(root / "timestamps_seconds.npy", timestamps * float(config["acquisition"]["duration_seconds"]))
     np.save(root / "angles_tigre_rad.npy", tigre_angles)
     np.save(root / "angles_nect_rad.npy", nect_angles)
+    np.save(root / "angles_unwrapped_rad.npy", unwrapped_angles)
     np.save(root / "ground_truth_state_indices.npy", state_indices_array)
     validation = {
         "shape_nhw": list(projections_array.shape),
@@ -87,6 +103,7 @@ def generate_dynamic_projections(config: dict, output_dir: Path) -> dict:
         "projection_max": float(projections_array.max()),
         "all_finite": True,
         "num_revolutions": float(config["acquisition"]["num_revolutions"]),
+        "sampling": config["acquisition"].get("sampling", "uniform"),
         "duration_seconds": float(config["acquisition"]["duration_seconds"]),
         "timestamp_min_max": [float(timestamps.min()), float(timestamps.max())],
         "unique_ground_truth_states_observed": int(np.unique(state_indices_array).size),
