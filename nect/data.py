@@ -102,6 +102,9 @@ class NeCTDataset(Dataset):
                 self.img_files.append(self.config.img_path)
                 self._load_projections(self.img_files[0])
                 self.num_timesteps = self.proj.size(0)
+                # _load_projections stores maximum as the post-offset range for
+                # a single stack.
+                self.projection_range = self.maximum
         else:
             current_max = -float("inf")
             current_min = float("inf")
@@ -132,6 +135,7 @@ class NeCTDataset(Dataset):
                                 current_min = min_val
             self.maximum = torch.tensor(current_max)
             self.minimum = torch.tensor(current_min)
+            self.projection_range = self.maximum - self.minimum
             if min_max_saved is False:
                 with open(os.path.join(self.config.img_path, "_min_max.yaml"), "w") as f:
                     yaml.dump({"max": float(current_max), "min": float(current_min)}, f)

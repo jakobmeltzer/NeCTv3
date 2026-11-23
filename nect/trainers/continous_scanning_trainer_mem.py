@@ -55,7 +55,7 @@ class ContinousScanningTrainerMem(ContinousScanningTrainer):
                     # Single pass: accumulate y_pred with live computation graphs.
                     # All graphs remain alive until backward(), so peak memory scales
                     # with accumulation_steps. In return, each angle is only forwarded once.
-                    y_pred = None
+                    subangle_predictions = []
                     y_target = None
 
                     for ang in linspace:
@@ -85,22 +85,19 @@ class ContinousScanningTrainerMem(ContinousScanningTrainer):
                         processed_tensor = torch.zeros((points_shape[0], points_shape[1], 1), dtype=torch.float32, device=self.fabric.device,).view(-1, 1)
                         processed_tensor[~zero_points_mask] = atten_hat
                         atten_hat = processed_tensor.view(points_shape[0], points_shape[1])
-                        contrib = self.apply_forward_model(
+                        instantaneous = self.apply_forward_model(
                             atten_hat,
                             distances,
                             ray_lengths,
-                            self.config.accumulation_steps,
                         )
+                        subangle_predictions.append(instantaneous)
+                        if y_target is None:
+                            y_target = y
 
-                        if y_pred is None:
-                            y_pred = contrib
-                            y_target = y / self.config.accumulation_steps
-                        else:
-                            y_pred = y_pred + contrib
-                            y_target = y_target + y / self.config.accumulation_steps
-
-                    if y_pred is None or y_target is None:
+                    if not subangle_predictions or y_target is None:
                         continue
+
+                    y_pred = self.combine_subangle_projections(subangle_predictions)
 
                     if self.config.add_poisson:
                         y_pred_for_loss = (y_pred + torch.poisson(y_pred.detach() * 1e5) / 1e5) / 2

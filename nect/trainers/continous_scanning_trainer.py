@@ -12,6 +12,7 @@ from pynvml import nvmlDeviceGetHandleByIndex, nvmlDeviceGetMemoryInfo, nvmlInit
 import matplotlib.pyplot as plt
 from nect.config import Config
 from nect.trainers.base_trainer import BaseTrainer
+from nect.forward_model import combine_continuous_log_projections
 
 # torch.autograd.set_detect_anomaly(True)  # debug only — disabled for performance
 
@@ -50,6 +51,12 @@ class ContinousScanningTrainer(BaseTrainer):
             raise ValueError("accumulation_steps must be provided")
         if config.continous_scanning is False:
             raise ValueError("continous_scanning must be True")
+
+    def combine_subangle_projections(self, projections: list[torch.Tensor] | torch.Tensor) -> torch.Tensor:
+        stacked = torch.stack(projections) if isinstance(projections, list) else projections
+        return combine_continuous_log_projections(
+            stacked, self.dataset.projection_range, self.config.continuous_forward_model
+        )
 
     def generate_image(self, prior: bool = False):
         with torch.no_grad():
@@ -155,12 +162,14 @@ class ContinousScanningTrainer(BaseTrainer):
                     linspace = [(end_linspace[k] + end_linspace[k + 1]) / 2 for k in range(self.config.accumulation_steps)]
                     points_per_batch = 5000000  # 5 million points per batch is about the maximum that can be processed at once with tinycudann
 
-                    # Pass 1: accumulate y_pred and y_target without computation graphs to save memory.
+                    # Pass 1: evaluate all instantaneous log projections without
+                    # computation graphs. Their physical combination is applied
+                    # after stacking so intensity-domain gradients remain exact.
                     # With all graphs alive simultaneously, memory scales with accumulation_steps.
                     # Cache projector outputs so Pass 2 doesn't recompute them.
-                    # Both y_pred and y_target are averaged across all sub-angles so the loss
-                    # compares quantities computed at the same set of ray geometries.
-                    y_pred = None
+                    # The measured target is one detector value for the full
+                    # exposure; only the K instantaneous predictions are combined.
+                    subangle_predictions = []
                     y_target = None
                     cached_angles = []  # list of (points_filtered, zero_points_mask, points_shape, distances, ray lengths)
                     with torch.no_grad():
@@ -194,24 +203,23 @@ class ContinousScanningTrainer(BaseTrainer):
                             processed_tensor = torch.zeros((points_shape[0], points_shape[1], 1), dtype=torch.float32, device=self.fabric.device,).view(-1, 1)
                             processed_tensor[~zero_points_mask] = atten_hat
                             atten_hat = processed_tensor.view(points_shape[0], points_shape[1])
-                            contrib = self.apply_forward_model(
+                            instantaneous = self.apply_forward_model(
                                 atten_hat,
                                 distances,
                                 ray_lengths,
-                                self.config.accumulation_steps,
                             )
-                            if y_pred is None:
-                                y_pred = contrib
-                                y_target = y / self.config.accumulation_steps
-                            else:
-                                y_pred += contrib
-                                y_target = y_target + y / self.config.accumulation_steps
+                            subangle_predictions.append(instantaneous)
+                            if y_target is None:
+                                y_target = y
 
-                    if y_pred is None or y_target is None:
+                    if not subangle_predictions or y_target is None:
                         continue
 
-                    # Treat y_pred as a leaf to compute dL/dy_pred without touching model params.
-                    y_pred_leaf = y_pred.requires_grad_(True)
+                    # Treat the K instantaneous projections as leaves. This
+                    # produces one gradient per sub-angle for the nonlinear
+                    # intensity-domain combination.
+                    subangle_leaf = torch.stack(subangle_predictions).requires_grad_(True)
+                    y_pred_leaf = self.combine_subangle_projections(subangle_leaf)
                     if self.config.add_poisson:
                         y_pred_for_loss = (y_pred_leaf + torch.poisson(y_pred_leaf * 1e5) / 1e5) / 2
                     else:
@@ -227,10 +235,11 @@ class ContinousScanningTrainer(BaseTrainer):
                         loss = self.loss_fn(y_pred_for_loss, y_target)
 
                     loss.backward()
-                    grad_y_pred = y_pred_leaf.grad.detach()
+                    grad_subangles = subangle_leaf.grad.detach()
 
                     # Pass 2: replay each angle using cached projector outputs.
                     # Only one computation graph is alive at a time.
+                    gradient_index = 0
                     for cached in cached_angles:
                         if cached is None:
                             continue
@@ -246,13 +255,13 @@ class ContinousScanningTrainer(BaseTrainer):
                         processed_tensor = torch.zeros((points_shape[0], points_shape[1], 1), dtype=torch.float32, device=self.fabric.device,).view(-1, 1)
                         processed_tensor[~zero_points_mask] = atten_hat
                         atten_hat = processed_tensor.view(points_shape[0], points_shape[1])
-                        contrib = self.apply_forward_model(
+                        instantaneous = self.apply_forward_model(
                             atten_hat,
                             distances,
                             ray_lengths,
-                            self.config.accumulation_steps,
                         )
-                        self.fabric.backward((contrib * grad_y_pred).sum())
+                        self.fabric.backward((instantaneous * grad_subangles[gradient_index]).sum())
+                        gradient_index += 1
 
                     self.fabric.log_dict(
                         {

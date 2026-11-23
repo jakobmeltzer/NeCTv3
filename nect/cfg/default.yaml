@@ -61,3 +61,4 @@ w0_steps: 1400
 w0_lr_multi: 1
 "accumulation_steps": 1
 "continous_scanning": False
+continuous_forward_model: legacy_log # legacy_log averages log projections; intensity averages Beer-Lambert transmissions

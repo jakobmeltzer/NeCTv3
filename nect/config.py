@@ -375,6 +375,7 @@ class Config:
     sample_outside: int = 0
     accumulation_steps: int | None = None
     continous_scanning: bool = False
+    continuous_forward_model: str = "legacy_log"
     num_workers: int = 0
     use_extended_forward_model: bool = False
     beta_initial: float = 0.0
@@ -1192,6 +1193,7 @@ def cfg_sanity_check(cfg: dict):
         "sample_outside": (int, [(int.__ge__, 0, gt_eq)]),
         "accumulation_steps": (Optional[int], [(int.__ge__, 1, gt_eq)]),
         "continous_scanning": (bool, []),
+        "continuous_forward_model": (str, [(in_func, ["legacy_log", "intensity"])]),
         "use_extended_forward_model": (bool, []),
         "beta_initial": (float, []),
         "num_workers": (int, [(int.__ge__, 0, gt_eq)]),}
