@@ -40,7 +40,7 @@ The lightweight MixedCubes variant runs on any CUDA-capable GPU with 6 GB of VRA
 
 - **MixedCubes and CombinedCubes** — two new dynamic encoder architectures that outperform the QuadCubes baseline on reconstruction quality, memory, and training speed simultaneously. See [Models](#models) for details.
 - **Spatial-heavy QuadCubes** — non-uniform capacity allocation within the QuadCubes architecture that demonstrates the spatial-temporal asymmetry and already outperforms the uniform baseline at lower VRAM.
-- **Continuous scanning support** (`reconstruct_continious_scan`) — dedicated trainer for fly-scan geometries where the sample rotates continuously during each exposure, with a K-step midpoint approximation of the resulting angular averaging integral.
+- **Continuous scanning support** (`reconstruct_continious_scan`) — dedicated trainer for fly-scan geometries where the sample rotates continuously during each exposure, with a K-step midpoint approximation. Set `continuous_forward_model: intensity` for physical Beer-Lambert transmission averaging; `legacy_log` preserves the inherited arithmetic log-projection average.
 - **Static-to-dynamic initialisation** (`IniTrainer`) — pre-train a fast static `hash_grid` model and transfer its weights into a dynamic model, giving the reconstruction a warm start and faster early convergence.
 - **Zarr export** (`export_volume_zarr`) — compressed chunked volume export alongside TIFF.
 - **Richer configuration** — fine-grained control over warm-up, gradient accumulation (`accumulation_steps`), dampening factors (`damp_multi`), and adaptive detector downsampling during training.

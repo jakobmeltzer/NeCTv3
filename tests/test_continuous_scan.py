@@ -39,3 +39,25 @@ def test_torch_combiner_respects_projection_normalization():
     expected=(-torch.log(torch.mean(torch.exp(-physical),dim=0))-pmin)/prange
     assert torch.allclose(combined,expected)
     assert torch.allclose(combine_continuous_log_projections(normalized,prange,"legacy_log"),normalized.mean(0))
+
+
+def test_two_pass_continuous_gradient_matches_live_graph_gradient():
+    import pytest
+    torch=pytest.importorskip("torch")
+    from nect.forward_model import combine_continuous_log_projections
+    weights=torch.tensor([[.7,-.2],[.4,1.1],[1.3,.3],[.2,.8]],dtype=torch.float64)
+    target=torch.tensor([.25,.55],dtype=torch.float64)
+    live_parameter=torch.tensor([.6,-.1],dtype=torch.float64,requires_grad=True)
+    live_subangles=weights*live_parameter
+    live_prediction=combine_continuous_log_projections(live_subangles,1.7,"intensity")
+    ((live_prediction-target)**2).mean().backward();live_gradient=live_parameter.grad.clone()
+
+    replay_parameter=torch.tensor([.6,-.1],dtype=torch.float64,requires_grad=True)
+    detached_subangles=(weights*replay_parameter).detach().requires_grad_(True)
+    detached_prediction=combine_continuous_log_projections(detached_subangles,1.7,"intensity")
+    ((detached_prediction-target)**2).mean().backward();subangle_gradient=detached_subangles.grad.detach()
+    replay_parameter.grad=None
+    for index in range(len(weights)):
+        instantaneous=weights[index]*replay_parameter
+        (instantaneous*subangle_gradient[index]).sum().backward()
+    assert torch.allclose(replay_parameter.grad,live_gradient,rtol=1e-10,atol=1e-12)

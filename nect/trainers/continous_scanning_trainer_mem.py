@@ -155,3 +155,4 @@ class ContinousScanningTrainerMem(ContinousScanningTrainer):
         print(f"[GPU] Peak allocated: {peak_gb:.2f} GB | Current used: {current_gb:.2f} GB / {total_gb:.1f} GB")
         self.evaluate()
         self.save_model(last=True)
+        self._write_vram_stats()

@@ -298,3 +298,4 @@ class ContinousScanningTrainer(BaseTrainer):
             self.on_train_epoch_end()
         self.evaluate()
         self.save_model(last=True)
+        self._write_vram_stats()

@@ -41,3 +41,36 @@ Resubmit the same batch script after a time limit. Completed stages and models a
 Outputs are isolated under `experiments/attenuation_validation/outputs/continuous_scan_pilot/`. If the Stage A numerical gate fails, the runner stops before generating or reconstructing the dynamic pilot.
 
 Individual recovery stages are `prepare`, `projections`, `reconstruct-k1`, `reconstruct-k4`, `evaluate`, and `compare`.
+
+## Sensitivity and convergence follow-up
+
+The follow-up reuses the completed pilot projection stack without regenerating the phantom or acquisition:
+
+- `k8_30epochs`: K=8, 30 epochs; only K changes relative to K=4/30.
+- `k4_90epochs`: K=4, fresh 90-epoch initialization; the optimizer budget and cosine-schedule duration change relative to K=4/30.
+
+Submit either job independently:
+
+```bash
+sbatch experiments/attenuation_validation/continuous_scan/run_k8_30epochs_idun.slurm
+sbatch experiments/attenuation_validation/continuous_scan/run_k4_90epochs_idun.slurm
+```
+
+Outputs are written to:
+
+```text
+experiments/attenuation_validation/outputs/continuous_scan_pilot/k8_30epochs/
+experiments/attenuation_validation/outputs/continuous_scan_pilot/k4_90epochs/
+experiments/attenuation_validation/outputs/continuous_scan_pilot/sensitivity_comparison/
+```
+
+Each job trains, evaluates, and attempts to regenerate the four-run comparison. If the other new run is unfinished, comparison generation writes `pending.json` and exits successfully. Rerun only comparison generation with:
+
+```bash
+python -u experiments/attenuation_validation/continuous_scan/run_sensitivity_experiment.py \
+  --experiment k4_90epochs --stage compare
+```
+
+The new runs persist epoch-end projection loss, elapsed time, realized learning rate, and peak allocated/reserved VRAM. The original K=1/K=4 runs predate VRAM-file persistence. Their peak memory is recovered only when a saved `vram.txt` or an unambiguous original Slurm log containing exactly the two sequential baseline peaks is available; otherwise it is reported as unavailable and never estimated.
+
+The optional epoch-30/60 evaluations for the 90-epoch model are not introduced here: the existing time-based rolling checkpoint system does not guarantee those exact epoch checkpoints, and adding a separate checkpoint/evaluation framework would expand the experiment beyond its required final 90-epoch result.
