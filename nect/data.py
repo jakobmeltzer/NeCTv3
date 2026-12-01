@@ -84,12 +84,22 @@ class NeCTDataset(Dataset):
 
         # angles can either be defined as radians or degrees. Default is radians
         self.angles = torch.tensor(config.geometry.angles)
+        exposure_ends = getattr(config.geometry, "exposure_end_angles", None)
+        self.exposure_end_angles = torch.tensor(exposure_ends) if exposure_ends is not None else None
+        if self.exposure_end_angles is not None and len(self.exposure_end_angles) != len(self.angles):
+            raise ValueError("Number of exposure end angles must match number of projection angles")
         if self.config.geometry.radians is False:
             self.angles = self.angles / 180 * np.pi
+            if self.exposure_end_angles is not None:
+                self.exposure_end_angles = self.exposure_end_angles / 180 * np.pi
         if self.config.geometry.invert_angles is True:
             self.angles = np.pi * 2 - self.angles
+            if self.exposure_end_angles is not None:
+                self.exposure_end_angles = np.pi * 2 - self.exposure_end_angles
         if self.config.sparse_view is not None:
             self.angles = self.angles[self.config.sparse_view[0] : self.config.sparse_view[1]]
+            if self.exposure_end_angles is not None:
+                self.exposure_end_angles = self.exposure_end_angles[self.config.sparse_view[0] : self.config.sparse_view[1]]
             self.timesteps = self.timesteps[self.config.sparse_view[0] : self.config.sparse_view[1]]
             if len(self.img_files) == 1:
                 self.proj = self.proj[self.config.sparse_view[0] : self.config.sparse_view[1]]
@@ -225,6 +235,8 @@ class NeCTDataset(Dataset):
     def __getitem__(self, idx):
         projections = self._get(idx)
         if self.config.continous_scanning is True:
+            if self.exposure_end_angles is not None:
+                return projections, self.angles[idx], self.exposure_end_angles[idx], self.timesteps[idx]
             if idx == len(self.angles) - 1:
                 return (
                     projections,

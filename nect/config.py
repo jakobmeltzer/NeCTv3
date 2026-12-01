@@ -29,6 +29,7 @@ class Geometry:
     angles: list[float] | np.ndarray | torch.Tensor
     radians: bool
     timesteps: Optional[list[float] | np.ndarray | torch.Tensor] = None
+    exposure_end_angles: Optional[list[float] | np.ndarray | torch.Tensor] = None
     radius: Optional[float] = None
     height: Optional[float] = None
     remove_top: Optional[float] = None
@@ -828,10 +829,14 @@ class Config:
                 geometry["angles"] = geometry["angles"].tolist()
             if isinstance(geometry["timesteps"], np.ndarray):
                 geometry["timesteps"] = geometry["timesteps"].tolist()
+            if isinstance(geometry["exposure_end_angles"], np.ndarray):
+                geometry["exposure_end_angles"] = geometry["exposure_end_angles"].tolist()
 
             geometry["angles"] = list(geometry["angles"])
             if geometry["timesteps"] is not None:
                 geometry["timesteps"] = list(geometry["timesteps"])
+            if geometry["exposure_end_angles"] is not None:
+                geometry["exposure_end_angles"] = list(geometry["exposure_end_angles"])
 
             geometry["nDetector"] = list(geometry["nDetector"])
             geometry["dDetector"] = list(geometry["dDetector"])
@@ -1157,6 +1162,7 @@ def cfg_sanity_check(cfg: dict):
             "angles": (list, [(lambda x, y: all(isinstance(i, y) for i in x), float | int, correct_type,)],),
             "radians": (bool, []),
             "timesteps": (Optional[list], []),
+            "exposure_end_angles": (Optional[list], []),
             "radius": (Optional[float], []),
             "height": (Optional[float], []),
             "remove_top": (Optional[float], []),

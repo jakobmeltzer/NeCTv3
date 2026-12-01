@@ -345,6 +345,7 @@ def reconstruct_continious_scan(
     config_override: dict | None = None,
     save_ckpt: bool = True,
     memvstime: bool | str = False,
+    exposure_end_angles: _list | None = None,
 ) -> np.ndarray | Path:
 
     logger.remove()
@@ -431,6 +432,9 @@ def reconstruct_continious_scan(
 
     if timesteps is not None:
         geometry.set_timesteps(timesteps)
+
+    if exposure_end_angles is not None:
+        geometry.set_exposure_end_angles(exposure_end_angles, radians)
 
     if config_override is not None:
         cfg.update(config_override)

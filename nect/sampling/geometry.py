@@ -44,6 +44,7 @@ class Geometry:
         angles: _list_float | None = None,
         radians: bool = True,
         timesteps: _list | None = None,
+        exposure_end_angles: _list_float | None = None,
     ):
         """
         Set up the geometry for the CT system.
@@ -116,6 +117,7 @@ class Geometry:
         self.COR = COR
         self.set_angles(angles, radians)
         self.set_timesteps(timesteps)
+        self.set_exposure_end_angles(exposure_end_angles, radians)
         if radius is None or height is None:
             self.nVoxel = cast(_tuple_3_int, self._check_and_return_int(nVoxel, 3, "nVoxel"))
             self.dVoxel = cast(_tuple_3_float, self._check_and_return_float(dVoxel, 3, "dVoxel"))
@@ -214,6 +216,7 @@ class Geometry:
             detector_binning=1,
             angles=cfg.get("angles", None),
             timesteps=cfg.get("timesteps", None),
+            exposure_end_angles=cfg.get("exposure_end_angles", None),
             radians=cfg.get("radians", True),
         )
 
@@ -256,6 +259,7 @@ class Geometry:
             detector_binning=1,
             angles=cfg.angles,
             timesteps=cfg.timesteps,
+            exposure_end_angles=cfg.exposure_end_angles,
         )
 
     def set_angles(self, angles: _list_float | None, radians: bool):
@@ -297,6 +301,16 @@ class Geometry:
         """
         self.timesteps = timesteps
 
+    def set_exposure_end_angles(self, angles: _list_float | None, radians: bool = True):
+        """Set explicit continuous-scan exposure ends in acquisition order."""
+        self.exposure_end_angles = angles
+        if angles is not None:
+            if isinstance(angles, torch.Tensor):
+                angles = angles.detach().cpu().numpy()
+            self.exposure_end_angles = np.asarray(angles)
+            if not radians:
+                self.exposure_end_angles = np.radians(self.exposure_end_angles)
+
     def to_dict(self):
         return {
             "nDetector": self.nDetector,
@@ -317,6 +331,7 @@ class Geometry:
             "offDetector": self.offDetector,
             "rotDetector": self.rotDetector,
             "timesteps": self.timesteps,
+            "exposure_end_angles": getattr(self, "exposure_end_angles", None),
         }
 
     def get_c_geometry(self):

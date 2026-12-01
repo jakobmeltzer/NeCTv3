@@ -71,6 +71,34 @@ python -u experiments/attenuation_validation/continuous_scan/run_sensitivity_exp
   --experiment k4_90epochs --stage compare
 ```
 
+## Modified golden-angle continuous scan
+
+This matched acquisition experiment compares uniform and modified golden-angle
+triggering with 360 projections, 12 revolutions, 6-degree non-overlapping
+exposures, K=4 and fresh 90-epoch MixedCubes training. Both schedules use one
+constant-speed unwrapped trajectory and explicit per-projection exposure ends.
+The previous 12-degree K=4/90 result is plotted only as an unmatched historical
+reference.
+
+Validate either schedule without TIGRE or training:
+
+```bash
+python -u experiments/attenuation_validation/continuous_scan/run_golden_angle_experiment.py --variant uniform_control --stage validate
+python -u experiments/attenuation_validation/continuous_scan/run_golden_angle_experiment.py --variant modified_golden_angle --stage validate
+```
+
+On IDUN, submit the independent matched jobs:
+
+```bash
+sbatch experiments/attenuation_validation/continuous_scan/run_golden_uniform_idun.slurm
+sbatch experiments/attenuation_validation/continuous_scan/run_golden_modified_idun.slurm
+```
+
+Each runner resumes by completion marker and regenerates the comparison after
+both evaluations exist. Individual stages are `validate`, `project`, `train`,
+`evaluate`, and `compare`. Results are isolated under
+`experiments/attenuation_validation/outputs/continuous_scan_golden_angle/`.
+
 The new runs persist epoch-end projection loss, elapsed time, realized learning rate, and peak allocated/reserved VRAM. The original K=1/K=4 runs predate VRAM-file persistence. Their peak memory is recovered only when a saved `vram.txt` or an unambiguous original Slurm log containing exactly the two sequential baseline peaks is available; otherwise it is reported as unavailable and never estimated.
 
 The optional epoch-30/60 evaluations for the 90-epoch model are not introduced here: the existing time-based rolling checkpoint system does not guarantee those exact epoch checkpoints, and adding a separate checkpoint/evaluation framework would expand the experiment beyond its required final 90-epoch result.
